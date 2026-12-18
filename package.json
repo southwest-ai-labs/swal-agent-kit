@@ -1,0 +1,80 @@
+{
+  "name": "@swal/agent-kit",
+  "version": "0.2.0",
+  "description": "Portable Tool-First ActionRegistry, 5-Tier WebGPU/BYOK CapabilityRouter, GpuLease, Voice STT/TTS, Vision Pose 3D & Streamable HTTP MCP kit for SWAL local-first apps.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./registry": {
+      "types": "./src/registry.ts",
+      "import": "./src/registry.ts"
+    },
+    "./proposals": {
+      "types": "./src/proposals.ts",
+      "import": "./src/proposals.ts"
+    },
+    "./safety": {
+      "types": "./src/safety.ts",
+      "import": "./src/safety.ts"
+    },
+    "./runtime": {
+      "types": "./src/runtime/index.ts",
+      "import": "./src/runtime/index.ts"
+    },
+    "./providers": {
+      "types": "./src/runtime/providers/index.ts",
+      "import": "./src/runtime/providers/index.ts"
+    },
+    "./voice": {
+      "types": "./src/voice/index.ts",
+      "import": "./src/voice/index.ts"
+    },
+    "./vision": {
+      "types": "./src/vision/index.ts",
+      "import": "./src/vision/index.ts"
+    },
+    "./auth": {
+      "types": "./src/auth/index.ts",
+      "import": "./src/auth/index.ts"
+    },
+    "./mcp": {
+      "types": "./src/mcp/index.ts",
+      "import": "./src/mcp/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.0.3"
+  },
+  "keywords": [
+    "swal",
+    "agentic",
+    "mcp",
+    "webgpu",
+    "webllm",
+    "byok",
+    "voice",
+    "mediapipe",
+    "local-first",
+    "oauth2"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}
