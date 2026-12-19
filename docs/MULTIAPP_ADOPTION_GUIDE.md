@@ -41,6 +41,32 @@ pnpm install --frozen-lockfile   # verificar que el lockfile quedó sincronizado
 - No agregues dependencias de GPU/visión/voz al inicio: solo se importan de forma perezosa dentro de workers cuando el usuario activa la función.
 - El paquete exporta subrutas (`@swal/agent-kit/registry`, `/runtime`, `/providers`, `/voice`, `/vision`, `/auth`, `/mcp`) y también la entrada raíz con todos los tipos.
 
+### 0.1 Regla obligatoria de Vite / Astro Dev Server (descubierta en Piloto #2 Shelf)
+
+`@swal/agent-kit` declara peers opcionales (`@mlc-ai/web-llm`, `@mediapipe/tasks-vision`, `@huggingface/transformers`, `kokoro-js`) cargados vía `import(/* @vite-ignore */ pkg)`.
+En modo desarrollo (`vite` / `astro dev`), Vite puede intentar pre-empaquetar `@swal/agent-kit` y fallar al resolver peers opcionales no instalados.
+
+**Configuración obligatoria en `vite.config.ts` o `astro.config.mjs` de todo consumer:**
+
+```ts
+export default defineConfig({
+  vite: { // (o raíz en vite.config.ts)
+    optimizeDeps: {
+      exclude: ['@swal/agent-kit', '@mlc-ai/web-llm', '@mediapipe/tasks-vision'],
+    },
+    worker: {
+      format: 'es',
+    },
+  },
+});
+```
+
+Además, en `VitePWA` -> `workbox.globIgnores`, excluir siempre pesos/runtimes pesados del precache inicial:
+
+```ts
+globIgnores: ['**/webllm*', '**/*.wasm', '**/*.task']
+```
+
 ---
 
 ## 1. Adaptador de dominio: `ActionRegistry` (4 min)
@@ -384,3 +410,23 @@ Tests que toda app debe incluir (Shelf tiene 17 en `lib/shelf-agent/shelf-agent.
 4. (2 min) Parser determinista Tier 1 + `isFastDeterministicCommand`.
 5. (2 min) Aplicar checklist E2EE y tests mínimos.
 6. (3 min) `tsc --noEmit` + Vitest + build; commit en rama `feat/swal-agent-kit-adoption` con tag `checkpoint/pre-agent-kit` previo.
+
+---
+
+## 8. Mapa real de dominios del ecosistema SWAL (actualizado 2026-12-19)
+
+| App | Repo / Carpeta | Stack | Dominio real & Contrato JSON | Claves extra en `e2ee-boundary` |
+| :--- | :--- | :--- | :--- | :--- |
+| **BioHuman** *(Piloto #1)* | `apps/biohuman` | Astro 7 + Svelte 5 + `@swal/ui` Bone | Entrenamiento, calistenia, postura 3D (`biohuman/agent-plan-v1`) | `strava*`, `posture-diary`, `blurredDataUrl`, campos médicos |
+| **Shelf** *(Piloto #2)* | `apps/shelf` | React 19 + Vite + Tailwind v4 + Yjs | Inventario, ventas, compras, OCR facturas (`shelf/inventory-plan-v1`) | `cost` (rol `technician`), PII clientes/proveedores, `byokConfig` |
+| **Fize** *(Piloto #3)* | `apps/hosteler-ia` | Astro + Svelte + `@swal/ui` Bone (`fize-theme.css`) + D1/R2 | Carta digital de restaurantes, categorías/platos/precios, pedidos WhatsApp, `/local/` offline (`fize/menu-plan-v1`) | `fize_session`, códigos de activación, datos fiscales/legales privados, `byokConfig` |
+| **GARA-G** *(Piloto #4)* | `apps/gara-g` | Astro + Svelte + Tailwind v4 (sin preflight) + `@swal/ui` Taller (AGPL-3.0-only) | Vehículos/flotas/maquinaria, historial de mantenimiento, combustible, documentos, alertas, telemetría (`gara/maintenance-plan-v1`) | Documentos privados en `DocumentVault`, identidad/sesión magic-link, telemetría cruda con ubicación, `byokConfig` |
+| **WorldExams / Campus** | `apps/worldexams` | Astro / Cloudflare Workers + D1/R2 + Rust Campus Hub | Exámenes, bancos de preguntas, borradores institucionales (MCP `campus-mcp.ts`) | Datos personales de menores/estudiantes, credenciales institucionales |
+
+---
+
+## 9. Reglas de higiene TypeScript y portabilidad por app
+
+- **Fize (`hosteler-ia`):** TypeScript estricto absoluto — **prohibido** `as any`, `@ts-ignore` y `@ts-expect-error`. Cero trailers de IA en commits.
+- **GARA-G (`gara-g`):** Respetar licencia `AGPL-3.0-only` en la app (el núcleo `@swal/agent-kit` sigue Apache-2.0 sin lógica de red propietaria) y respetar `tailwind` sin `preflight`.
+- **Referencia portable antes de CI/push:** Nunca pushear `package.json` con rutas locales `"file:../../../../cores/swal-agent-kit"` si el repo corre CI o builds aislados; publicar o referenciar por git SHA / paquete npm.
