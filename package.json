@@ -1,6 +1,6 @@
 {
   "name": "@swal/agent-kit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Portable Tool-First ActionRegistry, 5-Tier WebGPU/BYOK CapabilityRouter, GpuLease, Voice STT/TTS, Vision Pose 3D & Streamable HTTP MCP kit for SWAL local-first apps.",
   "license": "Apache-2.0",
   "type": "module",
