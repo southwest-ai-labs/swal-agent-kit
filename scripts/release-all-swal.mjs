@@ -32,7 +32,7 @@ if (cmd === 'status') {
     try {
       return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     } catch {
-      return 'N/A';
+      return null;
     }
   };
   for (const rel of repos) {
@@ -41,11 +41,11 @@ if (cmd === 'status') {
       console.log(`[MISSING] ${rel}`);
       continue;
     }
-    const branch = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
-    const head = git(dir, ['rev-parse', '--short', 'HEAD']);
-    const tag = git(dir, ['describe', '--tags', '--exact-match']) || git(dir, ['describe', '--tags', '--abbrev=0']);
-    const remote = git(dir, ['remote', 'get-url', 'origin']);
-    const dirty = git(dir, ['status', '--short']).split('\n').filter(Boolean).length;
+    const branch = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']) || 'N/A';
+    const head = git(dir, ['rev-parse', '--short', 'HEAD']) || 'N/A';
+    const tag = git(dir, ['describe', '--tags', '--exact-match']) || git(dir, ['describe', '--tags', '--abbrev=0']) || 'N/A';
+    const remote = git(dir, ['remote', 'get-url', 'origin']) || 'N/A';
+    const dirty = (git(dir, ['status', '--short']) || '').split('\n').filter(Boolean).length;
     console.log(`${rel.padEnd(30)} | ${branch} @ ${head} | tag=${tag} | dirty=${dirty} | origin=${remote}`);
   }
   process.exit(0);
