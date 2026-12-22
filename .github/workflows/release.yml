@@ -1,5 +1,8 @@
 name: Release @swal/agent-kit
 
+# Publishes through npm Trusted Publishing (OIDC): no NPM_TOKEN is stored.
+# npmjs.com > package settings > Trusted Publisher: this repository, workflow release.yml.
+
 on:
   push:
     tags:
@@ -17,7 +20,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # Trusted Publishing needs npm >= 11.5.1
           registry-url: https://registry.npmjs.org
           cache: pnpm
       - run: pnpm install --frozen-lockfile
@@ -29,7 +32,9 @@ jobs:
             echo "Found forbidden app coupling in src/"
             exit 1
           fi
+      - name: Check tag and registry
+        id: registry
+        run: bash scripts/check-npm-version.sh "$GITHUB_REF_NAME"
       - name: Publish to npm
+        if: steps.registry.outputs.published == 'false'
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -14,8 +14,8 @@
    git remote add origin https://github.com/southwest-ai-labs/swal-agent-kit.git
    git push -u origin main
    ```
-2. Configurar `NPM_TOKEN` en *Settings → Secrets and variables → Actions* del repositorio.
-3. Verificar/mover tag local `v0.3.1` al HEAD validado y publicar:
+2. Activar **Trusted Publishing** (OIDC, sin `NPM_TOKEN`) en npmjs.com → `@swal/agent-kit` → *Settings → Trusted Publisher*: repositorio `southwest-ai-labs/swal-agent-kit`, workflow `release.yml`. El paquete debe existir, así que `0.3.1` se publica a mano; desde `0.3.2` publica el CI con provenance.
+3. Subir el tag. `release.yml` omite `npm publish` si esa versión ya está en npm (`scripts/check-npm-version.sh`):
    ```bash
    git tag -f -a v0.3.1 -m "Release @swal/agent-kit@0.3.1"
    git push origin v0.3.1
