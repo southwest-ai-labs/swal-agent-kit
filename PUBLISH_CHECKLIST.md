@@ -1,9 +1,12 @@
 # `@swal/agent-kit@0.3.1` — Checklist de Publicación y Remoto
 
+> **Estado (2026-12-22):** `0.3.1` está publicada en npm (a mano, sin provenance), el tag `v0.3.1` está en GitHub y el
+> Trusted Publisher está configurado. Desde la siguiente versión basta con subir `version` y empujar el tag `v<version>`.
+
 ## Pre-Flight verificado (Fase 0 — 2026-12-21)
 
 - `package.json` incluye `"packageManager": "pnpm@9.12.0"` y `"repository.url": "git+https://github.com/southwest-ai-labs/swal-agent-kit.git"` (requeridos por `.github/workflows/release.yml` y `npm publish --provenance`).
-- `package.json#files` limita `docs/` a `docs/ADR-*.md` y `docs/MULTIAPP_ADOPTION_GUIDE.md` (excluye `FINAL_RELEASE_PLAYBOOK_v0.3.1.md` y `SWAL_ECOSYSTEM_HANDOFF_v0.3.1.md` del tarball público).
+- `package.json#files` limita `docs/` a `docs/ADR-*.md` y `docs/MULTIAPP_ADOPTION_GUIDE.md` (los docs internos no entran en el tarball público).
 - Verificación obligatoria antes de push: `pnpm run type-check`, `pnpm test` y `npm pack --dry-run` (confirmar 0 docs internos en el listado).
 
 ## Opción A — Publicar en npm público vía GitHub Actions (recomendada)
