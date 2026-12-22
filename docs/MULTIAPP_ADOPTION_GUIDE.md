@@ -1,4 +1,4 @@
-# Guía de adopción multi-app de `@swal/agent-kit@0.2.0` (15 minutos)
+# Guía de adopción multi-app de `@swal/agent-kit@0.3.1` (15 minutos)
 
 Receta práctica para adoptar el kit en **Fize** (`apps/hosteler-ia`), **Gara-G** (`apps/gara-g`) y **WorldExams** (`apps/worldexams` / `saberparatodos.space`), tomando como referencia real la integración de **Shelf** (`apps/shelf/apps/shelf-inventory/lib/shelf-agent/`).
 
@@ -430,3 +430,46 @@ Tests que toda app debe incluir (Shelf tiene 17 en `lib/shelf-agent/shelf-agent.
 - **Fize (`hosteler-ia`):** TypeScript estricto absoluto — **prohibido** `as any`, `@ts-ignore` y `@ts-expect-error`. Cero trailers de IA en commits.
 - **GARA-G (`gara-g`):** Respetar licencia `AGPL-3.0-only` en la app (el núcleo `@swal/agent-kit` sigue Apache-2.0 sin lógica de red propietaria) y respetar `tailwind` sin `preflight`.
 - **Referencia portable antes de CI/push:** Nunca pushear `package.json` con rutas locales `"file:../../../../cores/swal-agent-kit"` si el repo corre CI o builds aislados; publicar o referenciar por git SHA / paquete npm.
+
+---
+
+## 10. Patrón Oficial de MCP Federado (`@swal/agent-kit@0.3.1`, ADR-007 & ADR-008)
+
+Ninguna app SWAL debe crear tablas `mcp_users` ni `mcp_passkeys` propias. Cada app expone un **Resource Server MCP Federado** que confía en el Authorization Server central `https://id.swal.network` (`cores/swal-identity`):
+
+1. **Variables obligatorias en `[vars]` de `workers/mcp/wrangler.toml`:**
+   ```toml
+   [vars]
+   SWAL_IDP_URL = "https://id.swal.network"
+   MCP_RESOURCE_URL = "https://mcp.<app>.swal.network/mcp"
+   ```
+   *(Fijar `MCP_RESOURCE_URL` evita que la audiencia `aud` dependa del header `Host`.)*
+
+2. **Secretos obligatorios antes de desplegar un Resource Server MCP:**
+   - `SWAL_IDP_PUBLIC_JWK`: Llave pública ECDSA P-256 de `id.swal.network`.
+   - `SWAL_INTROSPECT_KEY`: Secreto compartido servicio-a-servicio para `POST /oauth/introspect`.
+   - Si falta `MCP_DB`, `SWAL_IDP_PUBLIC_JWK` o `SWAL_INTROSPECT_KEY`, el Worker DEBE responder `503 { configured: false }` (fail-closed).
+
+3. **Cableado mínimo del Worker MCP (`workers/mcp/index.ts`):**
+   ```ts
+   import {
+     D1RateLimiter,
+     D1ResourceServerStore,
+     FederatedMcpResourceServer,
+     createRemoteIntrospectionChecker,
+     importSwalPublicJwk,
+   } from '@swal/agent-kit';
+
+   const isRevoked = createRemoteIntrospectionChecker({
+     idpBaseUrl: env.SWAL_IDP_URL,
+     introspectKey: env.SWAL_INTROSPECT_KEY,
+   });
+   ```
+
+4. **Compatibilidad de tipos D1 con `@swal/identity` (sin `as any`):**
+   - `@swal/identity` exige `success: boolean` en `all()`, mientras `D1DatabaseLike` de `@swal/agent-kit` lo deja opcional. Cuando un Worker use ambos paquetes en el mismo binding (`IDENTITY_DB`), tipar el binding como intersección:
+     `IDENTITY_DB?: D1DatabaseLike & IdentityD1DatabaseLike;` (0 `as any`, `tsc --noEmit` limpio).
+
+5. **Herramienta de Release multi-repo incluida (`scripts/release-all-swal.mjs`):**
+   - `node scripts/release-all-swal.mjs swap E:\proyectosSWAL --target "^0.3.1" --dry-run`
+   - `node scripts/release-all-swal.mjs smoke https://id.swal.network --app identity`
