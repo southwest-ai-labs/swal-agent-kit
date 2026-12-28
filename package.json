@@ -45,6 +45,10 @@
     "./mcp": {
       "types": "./src/mcp/index.ts",
       "import": "./src/mcp/index.ts"
+    },
+    "./governance": {
+      "types": "./src/governance/index.ts",
+      "import": "./src/governance/index.ts"
     }
   },
   "files": [
