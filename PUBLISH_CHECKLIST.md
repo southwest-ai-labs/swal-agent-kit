@@ -1,5 +1,8 @@
-# `@swal/agent-kit@0.3.1` — Checklist de Publicación y Remoto
+# `@swal/agent-kit` — Checklist de Publicación y Remoto
 
+> **Siguiente versión: `0.4.0`** (preparada el 2026-12-29, sin publicar): protocolo MCP `2026-07-28`, tokens personales y
+> `@swal/agent-kit/governance`. Se publica al empujar el tag `v0.4.0`.
+>
 > **Estado (2026-12-22):** `0.3.1` está publicada en npm (a mano, sin provenance), el tag `v0.3.1` está en GitHub y el
 > Trusted Publisher está configurado. Desde la siguiente versión basta con subir `version` y empujar el tag `v<version>`.
 
