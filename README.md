@@ -11,6 +11,7 @@ Kit agéntico portable (cero dependencias obligatorias, licencia Apache-2.0) par
 - `@swal/agent-kit/vision`: Biomecánica 3D invariante a distancia, máquina de 4 keyframes automáticos, guía postural por voz, blur facial local en `<canvas>`, esqueleto SVG anónimo y cargador lazy MediaPipe coordinado con `GpuLeaseManager`.
 - `@swal/agent-kit/auth` y `@swal/agent-kit/mcp`: WebCrypto PKCE `S256`, frontera E2EE, `FederatedMcpResourceServer` Streamable HTTP fail-closed, negociación de protocolo `2026-07-28` + fallback legacy (`protocol.ts`) y tokens personales D1 con sesión JWT efímera (`personal-tokens.ts`).
 - `@swal/agent-kit/governance`: Políticas de riesgo/impacto, quórum M-de-N, `admin_bootstrap_grants` (`draft_only`) y modo autónomo controlado.
+- `@swal/agent-kit/work`: Autonomía por clase de acción (`auto`, `notify`, `ask`, `never`; gana la más estricta y sin elegir nada se pregunta siempre), reserva atómica de trabajo en D1 con vencimiento (`D1WorkLeases`) y qué trabajo está listo (`pendingBefore`, `findWorkLoop`).
 
 ## Integraciones opcionales (instalación bajo demanda)
 
