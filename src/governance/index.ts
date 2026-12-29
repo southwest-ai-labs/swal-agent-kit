@@ -5,3 +5,4 @@ export * from './policy';
 export * from './quorum';
 export * from './bootstrap';
 export * from './impact';
+export * from './yolo';

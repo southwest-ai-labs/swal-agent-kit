@@ -7,6 +7,7 @@ export type TriggerKind =
   | 'ui_action'
   | 'mcp_call'
   | 'bootstrap_session'
+  | 'yolo_session'
   | 'schedule'
   | 'webhook'
   | 'cascade'
@@ -19,6 +20,7 @@ export type AutonomyTier =
   | 'A2_DELEGATED'
   | 'A2B_BOOTSTRAP_DRAFT'
   | 'A2C_AUTONOMOUS_AGENT_REVIEW'
+  | 'A2D_YOLO_ADMIN_DIRECT'
   | 'A3_SINGLE_APPROVAL'
   | 'A4_QUORUM'
   | 'A5_POLICY_CHANGE';
@@ -36,6 +38,7 @@ export interface ChangeProvenance {
     reason: string;
     causeChangeId?: string;
     bootstrapSessionId?: string;
+    yoloSessionId?: string;
     ruleId?: string;
   };
   accountableOwnerId: string;
