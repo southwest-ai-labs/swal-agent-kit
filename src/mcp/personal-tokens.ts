@@ -9,6 +9,8 @@ import type { FailClosedRateLimiter } from './types';
 
 export const PERSONAL_TOKEN_DAYS = [7, 30, 90] as const;
 export const DEFAULT_MAX_PERSONAL_TOKENS = 10;
+export const DEFAULT_MAX_PERSONAL_TOKEN_IPS = 10;
+export const MAX_ALLOWED_IPS = DEFAULT_MAX_PERSONAL_TOKEN_IPS;
 export const DEFAULT_PERSONAL_TOKEN_CALLS_PER_WINDOW = 1000;
 export const DEFAULT_PERSONAL_TOKEN_WINDOW_SEC = 15 * 60;
 
@@ -18,6 +20,7 @@ export interface PersonalMcpTokenView {
   id: string;
   name: string;
   scope: PersonalTokenScope;
+  allowedIps: string[];
   createdAt: string;
   expiresAt: string;
   lastUsedOn: string | null;
@@ -27,6 +30,7 @@ export interface VerifiedPersonalMcpToken {
   id: string;
   name: string;
   scope: PersonalTokenScope;
+  allowedIps: string[];
   userId: string;
   workspaceId: string;
   lastUsedOn: string | null;
@@ -44,6 +48,7 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
   user_id TEXT NOT NULL,
   name TEXT NOT NULL,
   scope TEXT NOT NULL CHECK (scope IN ('read', 'propose', 'leer', 'proponer')),
+  allowed_ips TEXT,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   last_used_on TEXT,
@@ -51,6 +56,93 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_owner ON mcp_tokens (workspace_id, user_id, revoked_at, expires_at);
 `.trim();
+
+/** Additive D1 migration for existing apps adopting IP pinning on `mcp_tokens`. */
+export const PERSONAL_MCP_TOKENS_ADD_ALLOWED_IPS_SQL =
+  'ALTER TABLE mcp_tokens ADD COLUMN allowed_ips TEXT;';
+
+const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+const IPV6_RE = /^[0-9a-f:]{2,45}$/i;
+
+/**
+ * Normalizes an IPv4 or IPv6 address (strips whitespace, brackets, IPv4 port, and `::ffff:` IPv4-mapped prefix).
+ * Returns `null` if the input is not a valid IP address.
+ */
+export function normalizeIp(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let ip = raw.trim().toLowerCase();
+  if (!ip || ip.length > 64) return null;
+  if (ip.startsWith('[') && ip.includes(']')) ip = ip.slice(1, ip.indexOf(']'));
+  else if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(ip)) ip = ip.slice(0, ip.lastIndexOf(':'));
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  if (IPV4_RE.test(ip)) return ip;
+  if (ip.includes(':') && IPV6_RE.test(ip) && !ip.includes(':::')) return ip;
+  return null;
+}
+
+/**
+ * Extracts the client IP from standard proxy headers, prioritizing Cloudflare's `cf-connecting-ip`.
+ */
+export function extractClientIp(request: Request): string | null {
+  const cf = normalizeIp(request.headers.get('cf-connecting-ip'));
+  if (cf) return cf;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = normalizeIp(xff.split(',')[0]);
+    if (first) return first;
+  }
+  return normalizeIp(request.headers.get('x-real-ip'));
+}
+
+/**
+ * Parses an allowlist of IPs from a string (comma/space/semicolon separated) or array.
+ * Empty input or `'*'` returns `{ ok: true, ips: [] }` (any IP allowed).
+ */
+export function parseAllowedIpsInput(
+  raw: unknown,
+  maxIps = DEFAULT_MAX_PERSONAL_TOKEN_IPS,
+): { ok: true; ips: string[] } | { ok: false; message: string } {
+  if (raw === undefined || raw === null) return { ok: true, ips: [] };
+  const parts = Array.isArray(raw)
+    ? raw.map((v) => String(v ?? '').trim()).filter(Boolean)
+    : typeof raw === 'string'
+      ? raw
+          .split(/[\s,;]+/)
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : null;
+  if (!parts) return { ok: false, message: 'Formato de IPs permitidas no válido.' };
+  if (parts.length === 0 || (parts.length === 1 && parts[0] === '*')) return { ok: true, ips: [] };
+  if (parts.length > maxIps) {
+    return { ok: false, message: `Máximo ${maxIps} IPs permitidas por clave.` };
+  }
+  const unique = new Set<string>();
+  for (const part of parts) {
+    const norm = normalizeIp(part);
+    if (!norm) {
+      return { ok: false, message: `La IP «${part}» no es una dirección IPv4 o IPv6 válida.` };
+    }
+    unique.add(norm);
+  }
+  return { ok: true, ips: [...unique] };
+}
+
+export function deserializeAllowedIps(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => normalizeIp(s))
+    .filter((s): s is string => s !== null);
+}
+
+/**
+ * Fail-closed IP check: when `allowedIps` is non-empty, `callerIp` must normalize to one of them.
+ */
+export function isIpAllowed(callerIp: string | null, allowedIps: readonly string[]): boolean {
+  if (allowedIps.length === 0) return true;
+  const norm = normalizeIp(callerIp);
+  return norm !== null && allowedIps.includes(norm);
+}
 
 /**
  * Normalizes Spanish or English personal token scopes (`leer`/`read`, `proponer`/`propose`).
@@ -76,6 +168,7 @@ export function hashPersonalMcpToken(secret: string): Promise<string> {
 export interface D1PersonalTokenStoreOptions {
   prefix: string;
   maxTokens?: number;
+  maxAllowedIps?: number;
   allowedDays?: readonly number[];
 }
 
@@ -86,6 +179,7 @@ export interface D1PersonalTokenStoreOptions {
 export class D1PersonalTokenStore {
   private readonly prefix: string;
   private readonly maxTokens: number;
+  private readonly maxAllowedIps: number;
   private readonly allowedDays: readonly number[];
 
   constructor(
@@ -94,6 +188,7 @@ export class D1PersonalTokenStore {
   ) {
     this.prefix = options.prefix;
     this.maxTokens = options.maxTokens ?? DEFAULT_MAX_PERSONAL_TOKENS;
+    this.maxAllowedIps = options.maxAllowedIps ?? DEFAULT_MAX_PERSONAL_TOKEN_IPS;
     this.allowedDays = options.allowedDays ?? PERSONAL_TOKEN_DAYS;
   }
 
@@ -104,7 +199,7 @@ export class D1PersonalTokenStore {
   ): Promise<PersonalMcpTokenView[]> {
     const res = await this.db
       .prepare(
-        `SELECT id, name, scope, created_at AS createdAt, expires_at AS expiresAt, last_used_on AS lastUsedOn
+        `SELECT id, name, scope, allowed_ips AS allowedIpsRaw, created_at AS createdAt, expires_at AS expiresAt, last_used_on AS lastUsedOn
            FROM mcp_tokens
           WHERE workspace_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?
           ORDER BY created_at DESC, id`,
@@ -114,6 +209,7 @@ export class D1PersonalTokenStore {
         id: string;
         name: string;
         scope: string;
+        allowedIpsRaw?: string | null;
         createdAt: string;
         expiresAt: string;
         lastUsedOn: string | null;
@@ -123,6 +219,7 @@ export class D1PersonalTokenStore {
       id: row.id,
       name: row.name,
       scope: normalizePersonalTokenScope(row.scope) ?? 'read',
+      allowedIps: deserializeAllowedIps(row.allowedIpsRaw),
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
       lastUsedOn: row.lastUsedOn,
@@ -135,6 +232,8 @@ export class D1PersonalTokenStore {
     name: string;
     scope: unknown;
     days: unknown;
+    allowedIps?: unknown;
+    creatorIp?: string | null;
     nowMs?: number;
   }): Promise<PersonalTokenResult<{ token: string; view: PersonalMcpTokenView }>> {
     const cleanName = input.name.trim().replace(/\s+/g, ' ').slice(0, 80);
@@ -167,14 +266,28 @@ export class D1PersonalTokenStore {
       };
     }
 
+    const hasExplicitIps =
+      Object.prototype.hasOwnProperty.call(input, 'allowedIps') && input.allowedIps !== undefined;
+    const parsedIps = hasExplicitIps
+      ? parseAllowedIpsInput(input.allowedIps, this.maxAllowedIps)
+      : (() => {
+          const norm = normalizeIp(input.creatorIp ?? null);
+          return { ok: true as const, ips: norm ? [norm] : [] };
+        })();
+    if (!parsedIps.ok) {
+      return { ok: false, status: 400, code: 'INVALID', message: parsedIps.message };
+    }
+
     const nowMs = input.nowMs ?? Date.now();
     const secret = generatePersonalMcpTokenSecret(this.prefix);
     const createdAt = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + days * 86_400_000).toISOString();
+    const allowedIpsRaw = parsedIps.ips.length > 0 ? parsedIps.ips.join(',') : null;
     const view: PersonalMcpTokenView = {
       id: `mct_${crypto.randomUUID()}`,
       name: cleanName,
       scope,
+      allowedIps: parsedIps.ips,
       createdAt,
       expiresAt,
       lastUsedOn: null,
@@ -182,8 +295,8 @@ export class D1PersonalTokenStore {
 
     const res = await this.db
       .prepare(
-        `INSERT INTO mcp_tokens (id, token_hash, workspace_id, user_id, name, scope, created_at, expires_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?
+        `INSERT INTO mcp_tokens (id, token_hash, workspace_id, user_id, name, scope, allowed_ips, created_at, expires_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
           WHERE (SELECT COUNT(*) FROM mcp_tokens WHERE workspace_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?) < ?`,
       )
       .bind(
@@ -193,6 +306,7 @@ export class D1PersonalTokenStore {
         input.userId,
         cleanName,
         scope,
+        allowedIpsRaw,
         createdAt,
         expiresAt,
         input.workspaceId,
@@ -233,11 +347,15 @@ export class D1PersonalTokenStore {
     return { ok: true };
   }
 
-  async verify(bearer: string, nowMs = Date.now()): Promise<VerifiedPersonalMcpToken | null> {
+  async verify(
+    bearer: string,
+    nowMs = Date.now(),
+    callerIp: string | null = null,
+  ): Promise<VerifiedPersonalMcpToken | null> {
     if (!isPersonalMcpToken(bearer, this.prefix)) return null;
     const row = await this.db
       .prepare(
-        `SELECT id, name, scope, user_id AS userId, workspace_id AS workspaceId, last_used_on AS lastUsedOn
+        `SELECT id, name, scope, allowed_ips AS allowedIpsRaw, user_id AS userId, workspace_id AS workspaceId, last_used_on AS lastUsedOn
            FROM mcp_tokens
           WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
       )
@@ -246,6 +364,7 @@ export class D1PersonalTokenStore {
         id: string;
         name: string;
         scope: string;
+        allowedIpsRaw?: string | null;
         userId: string;
         workspaceId: string;
         lastUsedOn: string | null;
@@ -254,6 +373,8 @@ export class D1PersonalTokenStore {
     if (!row) return null;
     const scope = normalizePersonalTokenScope(row.scope);
     if (!scope) return null;
+    const allowedIps = deserializeAllowedIps(row.allowedIpsRaw);
+    if (!isIpAllowed(callerIp, allowedIps)) return null;
 
     const today = new Date(nowMs).toISOString().slice(0, 10);
     if (row.lastUsedOn !== today) {
@@ -267,6 +388,7 @@ export class D1PersonalTokenStore {
       id: row.id,
       name: row.name,
       scope,
+      allowedIps,
       userId: row.userId,
       workspaceId: row.workspaceId,
       lastUsedOn: row.lastUsedOn,

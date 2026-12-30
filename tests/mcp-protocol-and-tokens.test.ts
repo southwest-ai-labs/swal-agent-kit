@@ -6,13 +6,18 @@ import {
   createEphemeralPersonalMcpSession,
   D1PersonalTokenStore,
   describeMcpTools,
+  deserializeAllowedIps,
+  extractClientIp,
   getRequiredScopesForTool,
+  isIpAllowed,
   isPersonalMcpToken,
   MCP_LEGACY_VERSIONS,
   MCP_MODERN_VERSION,
   MCP_RPC_ERROR,
+  normalizeIp,
   normalizePersonalTokenScope,
   originAllowed,
+  parseAllowedIpsInput,
   readEra,
   readRpc,
   toModernMcpResult,
@@ -27,6 +32,7 @@ interface StoredTokenRow {
   user_id: string;
   name: string;
   scope: string;
+  allowed_ips: string | null;
   created_at: string;
   expires_at: string;
   last_used_on: string | null;
@@ -55,6 +61,7 @@ function createInMemoryTokenDb(): D1DatabaseLike {
               id: found.id,
               name: found.name,
               scope: found.scope,
+              allowedIpsRaw: found.allowed_ips,
               userId: found.user_id,
               workspaceId: found.workspace_id,
               lastUsedOn: found.last_used_on,
@@ -77,6 +84,7 @@ function createInMemoryTokenDb(): D1DatabaseLike {
                 id: r.id,
                 name: r.name,
                 scope: r.scope,
+                allowedIpsRaw: r.allowed_ips,
                 createdAt: r.created_at,
                 expiresAt: r.expires_at,
                 lastUsedOn: r.last_used_on,
@@ -87,21 +95,35 @@ function createInMemoryTokenDb(): D1DatabaseLike {
         },
         async run() {
           if (query.includes('INSERT INTO mcp_tokens')) {
-            const [id, hash, ws, user, name, scope, createdAt, expiresAt, _ws2, _u2, nowIso, max] =
-              args as [
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                string,
-                number,
-              ];
+            const [
+              id,
+              hash,
+              ws,
+              user,
+              name,
+              scope,
+              allowedIps,
+              createdAt,
+              expiresAt,
+              _ws2,
+              _u2,
+              nowIso,
+              max,
+            ] = args as [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string | null,
+              string,
+              string,
+              string,
+              string,
+              string,
+              number,
+            ];
             const active = rows.filter(
               (r) =>
                 r.workspace_id === ws &&
@@ -117,6 +139,7 @@ function createInMemoryTokenDb(): D1DatabaseLike {
               user_id: user,
               name,
               scope,
+              allowed_ips: allowedIps,
               created_at: createdAt,
               expires_at: expiresAt,
               last_used_on: null,
@@ -340,5 +363,108 @@ describe('@swal/agent-kit/mcp — D1PersonalTokenStore & ephemeral MCP session',
     });
     expect(res.httpStatus).toBe(200);
     expect(JSON.stringify(res.body)).toContain('productora-cali');
+  });
+
+  it('pins tokens to creator IP by default, supports multi-IP & wildcard, and fails closed on mismatch', async () => {
+    expect(normalizeIp('::ffff:190.24.10.5')).toBe('190.24.10.5');
+    expect(normalizeIp('190.24.10.5:44321')).toBe('190.24.10.5');
+    expect(normalizeIp('[2001:db8::1]')).toBe('2001:db8::1');
+    expect(normalizeIp('not-an-ip')).toBeNull();
+
+    expect(
+      extractClientIp(
+        new Request('https://app.swal.network/api/mcp', {
+          headers: {
+            'cf-connecting-ip': '198.51.100.7',
+            'x-forwarded-for': '203.0.113.9, 10.0.0.1',
+          },
+        }),
+      ),
+    ).toBe('198.51.100.7');
+    expect(
+      extractClientIp(
+        new Request('https://app.swal.network/api/mcp', {
+          headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' },
+        }),
+      ),
+    ).toBe('203.0.113.9');
+    expect(
+      extractClientIp(
+        new Request('https://app.swal.network/api/mcp', {
+          headers: { 'x-real-ip': '2001:db8::2' },
+        }),
+      ),
+    ).toBe('2001:db8::2');
+
+    expect(parseAllowedIpsInput('*')).toEqual({ ok: true, ips: [] });
+    expect(parseAllowedIpsInput('198.51.100.7, ::ffff:198.51.100.7; 2001:db8::1')).toEqual({
+      ok: true,
+      ips: ['198.51.100.7', '2001:db8::1'],
+    });
+    expect(parseAllowedIpsInput('999.0.0.1').ok).toBe(false);
+    expect(deserializeAllowedIps('198.51.100.7,2001:db8::1')).toEqual([
+      '198.51.100.7',
+      '2001:db8::1',
+    ]);
+    expect(isIpAllowed(null, [])).toBe(true);
+    expect(isIpAllowed(null, ['198.51.100.7'])).toBe(false);
+
+    const db = createInMemoryTokenDb();
+    const store = new D1PersonalTokenStore(db, { prefix: 'shlf_', maxTokens: 5 });
+    const now = Date.parse('2026-12-29T18:00:00.000Z');
+
+    // Default pins to creatorIp when allowedIps is omitted
+    const pinned = await store.create({
+      workspaceId: 'ws-1',
+      userId: 'u-1',
+      name: 'Pinned token',
+      scope: 'propose',
+      days: 30,
+      creatorIp: '::ffff:198.51.100.7',
+      nowMs: now,
+    });
+    expect(pinned.ok).toBe(true);
+    if (!pinned.ok) return;
+    expect(pinned.view.allowedIps).toEqual(['198.51.100.7']);
+
+    // Fails closed when callerIp is missing or different
+    expect(await store.verify(pinned.token, now + 1000)).toBeNull();
+    expect(await store.verify(pinned.token, now + 1000, '203.0.113.55')).toBeNull();
+    // Succeeds when callerIp matches (even IPv4-mapped)
+    const okPinned = await store.verify(pinned.token, now + 1000, '::ffff:198.51.100.7');
+    expect(okPinned?.allowedIps).toEqual(['198.51.100.7']);
+
+    // Explicit wildcard allows any IP
+    const wildcard = await store.create({
+      workspaceId: 'ws-1',
+      userId: 'u-1',
+      name: 'Any IP token',
+      scope: 'read',
+      days: 7,
+      allowedIps: '*',
+      creatorIp: '198.51.100.7',
+      nowMs: now,
+    });
+    expect(wildcard.ok).toBe(true);
+    if (!wildcard.ok) return;
+    expect(wildcard.view.allowedIps).toEqual([]);
+    expect(await store.verify(wildcard.token, now + 1000, '203.0.113.99')).not.toBeNull();
+    expect(await store.verify(wildcard.token, now + 1000, null)).not.toBeNull();
+
+    // Invalid IP returns 400
+    const bad = await store.create({
+      workspaceId: 'ws-1',
+      userId: 'u-1',
+      name: 'Bad IP',
+      scope: 'read',
+      days: 7,
+      allowedIps: 'not-valid',
+      nowMs: now,
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.status).toBe(400);
+
+    const active = await store.listActive('ws-1', 'u-1', now);
+    expect(active.find((t) => t.id === pinned.view.id)?.allowedIps).toEqual(['198.51.100.7']);
   });
 });
