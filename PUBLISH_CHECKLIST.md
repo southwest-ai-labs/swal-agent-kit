@@ -1,10 +1,10 @@
 # `@swal/agent-kit` — Checklist de Publicación y Remoto
 
-> **Última versión: `0.4.0`** (publicada a mano el 2026-12-29): protocolo MCP `2026-07-28`, tokens personales y
-> `@swal/agent-kit/governance`. El tag `v0.4.0` está en GitHub, pero el workflow falló con E404: falta el Trusted Publisher en npm.
+> **Preparado en local: `0.5.0`** (2026-12-29 22:54 COT, sobre `main @ 9878e3e`): agrega el subpath público `@swal/agent-kit/work` (`autonomy`, `leases`, `ready`, commit `9161df3`) y el soporte de **IP pinning (`allowed_ips`)** en `D1PersonalTokenStore` (`PERSONAL_MCP_TOKENS_ADD_ALLOWED_IPS_SQL`, commit `9878e3e`). Verificado localmente (`tsc` exit 0, `12/12` archivos · `58/58` tests PASS). **Requerido antes** de quitar los alias locales en `apps/studiocom` (`origin/main @ 77a02a9`, que consume tanto `@swal/agent-kit/work` como el IP pinning introducido en `e88e6a7`).
 >
-> **Estado (2026-12-22):** `0.3.1` está publicada en npm (a mano, sin provenance), el tag `v0.3.1` está en GitHub y el
-> Trusted Publisher **no** está configurado (comprobado el 2026-12-29). Cuando lo esté, bastará con subir `version` y empujar el tag `v<version>`.
+> **Última versión publicada en npm: `0.4.0`** (publicada a mano el 2026-12-29, sin `./work` ni `allowed_ips`): protocolo MCP `2026-07-28`, tokens personales y `@swal/agent-kit/governance`. El tag `v0.4.0` está en GitHub, pero el workflow falló con E404: falta el Trusted Publisher en npm.
+>
+> **Estado de Trusted Publisher (comprobado 2026-12-29):** aún **no** está configurado en npmjs.com. Cuando se configure (`southwest-ai-labs/swal-agent-kit`, workflow `release.yml`), bastará con empujar el tag `v0.5.0` para publicar con provenance.
 
 ## Pre-Flight verificado (Fase 0 — 2026-12-21)
 

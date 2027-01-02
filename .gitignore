@@ -3,3 +3,47 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# >>> GITCORE v4 PUBLIC REPO HARDENING >>>
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime databases & WAL journals
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Internal planning, audits & agent harness state
+TASK.md
+PLANNING.md
+HANDOFF*.md
+SESSION_HANDOFF*.md
+tasks.json
+docs/plans/
+docs/audits/
+docs/handoff/
+docs/SWAL/
+.gitcore/planning/
+.gitcore/chronicles/
+.gitcore/waves/
+.gitcore/sdd/
+.gitcore/CONTEXT_LOG.md
+.gitcore/STATE.md
+.gitcore/TODO.md
+.gitcore/pii-patterns.local
+.xavier/
+**/.xavier/
+.gestalt/
+.hermes/
+.atl/
+.jules/
+.mcp.json
+# <<< GITCORE v4 PUBLIC REPO HARDENING <<<
